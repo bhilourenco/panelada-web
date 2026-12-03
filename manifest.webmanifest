@@ -1,0 +1,14 @@
+{
+  "name": "Panelada",
+  "short_name": "Panelada",
+  "description": "Aulas de futevôlei d'A Panela: assista, marque seus lances e veja as paneladas.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F8ECDE",
+  "theme_color": "#F8ECDE",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
