@@ -119,6 +119,7 @@ function showLogin() {
     <p class="muted">Com a sua conta Google você assiste às aulas que a turma subiu, marca seus lances e vê as paneladas.</p>
     <button id="btn-entrar" class="primary big">Entrar com Google</button>
     <p class="tiny muted">Dica: no iPhone, toque em Compartilhar › Adicionar à Tela de Início para usar como app.</p>
+    <p class="small"><a href="android.html">📱 Tem Android? Baixe o app</a></p>
   </section>`);
   document.getElementById("btn-entrar").onclick = async () => {
     try {
@@ -163,6 +164,7 @@ function showHome() {
     <h3 class="sec">Paneladas servidas</h3>
     <div id="paneladas" class="list"></div>
     <p class="tiny muted">As aulas saem da panela depois de ${DIAS_NA_PANELA} dias.</p>
+    <p class="small"><a href="android.html">📱 Baixar o app para Android</a></p>
   </section>`);
 
   const qa = query(collection(db, "aulas"), orderBy("criadoEm", "desc"), limit(40));
