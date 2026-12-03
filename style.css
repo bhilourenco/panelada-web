@@ -135,3 +135,10 @@ button:disabled { opacity: 0.45; cursor: default; }
   font-weight: 700;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.pedir { width: 100%; margin-top: 16px; }
+.opts { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.opt { display: flex; gap: 10px; align-items: flex-start; background: var(--creme3); border-radius: 12px; padding: 10px 12px; }
+.opt input { margin-top: 4px; width: 20px; height: 20px; accent-color: var(--laranja); }
+.overlay-box h2 { margin-top: 4px; }
+.overlay-box { max-height: 90vh; overflow-y: auto; }

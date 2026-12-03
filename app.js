@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, collection, query, orderBy, limit, onSnapshot,
-  addDoc, updateDoc, deleteDoc,
+  addDoc, updateDoc, deleteDoc, where,
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
 import {
   getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject,
@@ -161,6 +161,8 @@ function showHome() {
     </div>
     <h3 class="sec">Aulas na panela</h3>
     <div id="aulas" class="list"><div class="spinner"></div></div>
+    <h3 class="sec">Meus pedidos</h3>
+    <div id="pedidos" class="list"></div>
     <h3 class="sec">Paneladas servidas</h3>
     <div id="paneladas" class="list"></div>
     <p class="tiny muted">As aulas saem da panela depois de ${DIAS_NA_PANELA} dias.</p>
@@ -201,6 +203,48 @@ function showHome() {
       };
     });
   }, (e) => toast("Erro ao ler aulas: " + e.code)));
+
+  const qm = query(collection(db, "pedidos"), where("autorEmail", "==", me.email));
+  unsub.push(onSnapshot(qm, (snap) => {
+    const el = document.getElementById("pedidos");
+    if (!el) return;
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => (y.criadoEm || 0) - (x.criadoEm || 0)).slice(0, 10);
+    if (!list.length) {
+      el.innerHTML = `<p class="muted">Abra uma aula, marque seus lances e toque em <b>🍲 Pedir minha panelada</b>. Um celular Android da turma cozinha e ela aparece aqui.</p>`;
+      return;
+    }
+    el.innerHTML = list.map((p) => {
+      const abandonado = p.status === "cozinhando" && Date.now() - (p.atualizadoEm || 0) > 45 * 60000;
+      const st = p.status === "pronta" ? "✅ pronta!"
+        : p.status === "erro" ? `⚠️ não saiu: ${esc((p.erro || "").slice(0, 80))}`
+        : abandonado ? "⏳ parou no meio, voltou para a fila"
+        : p.status === "cozinhando" ? `🔥 ${esc(p.cozinheiroNome || "alguém")} está cozinhando · ${p.progresso || 0}%`
+        : "⏳ na fila: sai quando um Android da turma com essa aula estiver com internet";
+      const acao = p.status === "pronta" && p.video ? `<button class="primary small" data-ver="${esc(p.video)}">▶ Assistir</button>`
+        : p.status === "erro" ? `<button class="ghost small" data-again="${esc(p.id)}">Pedir de novo</button>`
+        : p.status === "aguardando" ? `<button class="ghost small" data-cancel="${esc(p.id)}">Cancelar</button>` : "";
+      return `<article class="card">
+        <div class="card-main">
+          <b>${esc(p.titulo)}</b>
+          <span class="muted small">${esc(p.aulaTitulo)} · ${(p.lances || []).length} lances</span>
+          <span class="small">${st}</span>
+        </div>
+        ${acao}
+      </article>`;
+    }).join("");
+    el.querySelectorAll("[data-ver]").forEach((b) => {
+      b.onclick = async () => {
+        try { openPlayer(await getDownloadURL(ref(storage, b.dataset.ver))); } catch (_) { toast("Vídeo indisponível"); }
+      };
+    });
+    el.querySelectorAll("[data-again]").forEach((b) => {
+      b.onclick = () => updateDoc(doc(db, "pedidos", b.dataset.again), { status: "aguardando", erro: "", progresso: 0, atualizadoEm: Date.now() })
+        .then(() => toast("Pedido de volta na fila")).catch((e) => toast(e.code));
+    });
+    el.querySelectorAll("[data-cancel]").forEach((b) => {
+      b.onclick = () => { if (confirm("Cancelar este pedido?")) deleteDoc(doc(db, "pedidos", b.dataset.cancel)).catch((e) => toast(e.code)); };
+    });
+  }, (e) => toast("Erro ao ler pedidos: " + e.code)));
 
   const qp = query(collection(db, "paneladas"), orderBy("criadoEm", "desc"), limit(30));
   unsub.push(onSnapshot(qp, (snap) => {
@@ -285,6 +329,7 @@ async function showAula(id) {
       <button id="fim">Fim <span id="fim-t"></span></button>
       <button id="add" class="dark" disabled>+ Lance</button>
     </div>
+    <button id="pedir" class="dark big pedir">🍲 Pedir minha panelada</button>
     <div class="filter">
       <button data-f="todos" class="on">Todos</button>
       <button data-f="meus">Meus</button>
@@ -348,6 +393,72 @@ async function showAula(id) {
     if (ini === null || p > ini) { fim = p; refreshMarks(); } else toast("O fim precisa ser depois do início");
   };
   $add.onclick = () => { addLance(ini, fim, nextName()); ini = fim = null; refreshMarks(); };
+
+  document.getElementById("pedir").onclick = () => openPedido();
+
+  function openPedido() {
+    const grupos = [
+      ["meus", "Só os meus lances", (l) => l.autorEmail === me.email],
+      ["A", "Nota A (de todos)", (l) => l.nota === "A"],
+      ["AB", "Notas A e B (de todos)", (l) => l.nota === "A" || l.nota === "B"],
+      ["todos", "Todos os lances da aula", () => true],
+    ];
+    const durOf = (ls) => ls.reduce((t, l) => t + (l.fimMs - l.inicioMs), 0);
+    const ov = document.createElement("div");
+    ov.className = "overlay";
+    ov.innerHTML = `<div class="overlay-box">
+      <h2>Pedir minha panelada</h2>
+      <p class="small muted">Escolha os lances. Um celular Android da turma que tem esta aula monta a panelada (com abertura, transições e o logo) e ela aparece em <b>Meus pedidos</b>.</p>
+      <div class="opts">${grupos.map(([k, t, f], i) => {
+        const ls = lances.filter(f);
+        return `<label class="opt"><input type="radio" name="grp" value="${k}" ${i === 0 ? "checked" : ""} ${ls.length ? "" : "disabled"}>
+          <span><b>${t}</b><br><span class="small muted">${ls.length} lances · ${fmt(durOf(ls))}</span></span></label>`;
+      }).join("")}</div>
+      <label class="field">Nome da panelada
+        <input type="text" id="ped-titulo" value="Panelada de ${esc(me.name)} · ${esc(a.titulo)}">
+      </label>
+      <p id="ped-aviso" class="small muted"></p>
+      <div class="row">
+        <button class="ghost" id="ped-cancelar">Cancelar</button>
+        <button class="primary" id="ped-ok">Pedir</button>
+      </div>
+    </div>`;
+    document.body.appendChild(ov);
+    const escolhidos = () => {
+      const k = ov.querySelector("input[name=grp]:checked")?.value;
+      const g = grupos.find((x) => x[0] === k);
+      return g ? lances.filter(g[2]).sort((x, y) => x.inicioMs - y.inicioMs) : [];
+    };
+    const aviso = () => {
+      const ls = escolhidos();
+      const msg = !ls.length ? "Nenhum lance neste grupo. Marque alguns com o NA PANELA!"
+        : ls.length > 40 ? "Máximo de 40 lances por pedido: escolha um grupo menor."
+        : durOf(ls) > 10 * 60000 ? "Passa de 10 minutos: escolha um grupo menor." : "";
+      ov.querySelector("#ped-aviso").textContent = msg;
+      ov.querySelector("#ped-ok").disabled = !!msg;
+    };
+    ov.querySelectorAll("input[name=grp]").forEach((r) => { r.onchange = aviso; });
+    aviso();
+    ov.querySelector("#ped-cancelar").onclick = () => ov.remove();
+    ov.querySelector("#ped-ok").onclick = async () => {
+      const ls = escolhidos();
+      const titulo = ov.querySelector("#ped-titulo").value.trim() || `Panelada de ${me.name}`;
+      ov.querySelector("#ped-ok").disabled = true;
+      try {
+        await addDoc(collection(db, "pedidos"), {
+          aulaId: id, aulaTitulo: a.titulo || "Aula", titulo,
+          autorEmail: me.email, autorNome: me.name, status: "aguardando", progresso: 0, erro: "",
+          lances: ls.map((l) => ({ inicioMs: l.inicioMs, fimMs: l.fimMs, nome: l.nome || "Lance", nota: l.nota || null, origem: l.origem || "web" })),
+          criadoEm: Date.now(), atualizadoEm: Date.now(),
+        });
+        ov.remove();
+        toast("Pedido feito! 🍲 Acompanhe em Meus pedidos.");
+      } catch (e) {
+        toast("Não deu para pedir: " + e.code);
+        ov.querySelector("#ped-ok").disabled = false;
+      }
+    };
+  }
 
   document.querySelectorAll("[data-f]").forEach((b) => {
     b.onclick = () => {
